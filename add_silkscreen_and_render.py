@@ -1,7 +1,7 @@
 """
-Blender 5.2 Script: Complete Photorealistic Materials for Eurorack Model
-========================================================================
-- Vector 2048px silkscreens on all 8 module panels
+Blender 5.2 Script: Complete Photorealistic Materials for Eurorack Model (Master Update)
+========================================================================================
+- Reload and map vector 2048px silkscreens on all 8 module panels (CLK, VCO, FLT, ENV, LFO, RND, MIX, VIS)
 - Glowing active OLED screens (oscilloscope, spectrum analyzer, step sequencer)
 - Dark walnut procedural wood cheeks
 - Matte black knurled dials with pointer lines
@@ -26,7 +26,7 @@ bpy.ops.wm.open_mainfile(filepath=blend_path)
 scene = bpy.context.scene
 scene.render.engine = 'CYCLES'
 scene.cycles.device = 'GPU'
-scene.cycles.samples = 256
+scene.cycles.samples = 128
 scene.cycles.use_denoising = True
 scene.render.resolution_x = 2560
 scene.render.resolution_y = 1440
@@ -48,11 +48,26 @@ SCREEN_SPECS = [
     ("VIS", 0.2909, 0.3289, 0.075, 0.101, "screen_spec.png"),
 ]
 
+def load_or_reload_image(tex_name):
+    tex_path = os.path.join(TEX_DIR, tex_name)
+    # Find existing image in bpy.data.images
+    img = None
+    for im in bpy.data.images:
+        if im.name == tex_name or im.filepath.endswith(tex_name):
+            img = im
+            break
+    if img:
+        img.filepath = tex_path
+        img.reload()
+    elif os.path.exists(tex_path):
+        img = bpy.data.images.load(tex_path)
+    return img
+
 def build_silkscreen_shader(mod_id, x_start, x_end, tex_name):
     width = x_end - x_start
-    tex_path = os.path.join(TEX_DIR, tex_name)
     mat_name = f"CAD_Silkscreen_{mod_id}"
     mat = bpy.data.materials.get(mat_name) or bpy.data.materials.new(name=mat_name)
+    mat.use_nodes = True
     nodes = mat.node_tree.nodes
     nodes.clear()
     
@@ -75,8 +90,7 @@ def build_silkscreen_shader(mod_id, x_start, x_end, tex_name):
     
     tex_node = nodes.new(type='ShaderNodeTexImage')
     tex_node.extension = 'CLIP'
-    if os.path.exists(tex_path):
-        tex_node.image = bpy.data.images.load(tex_path)
+    tex_node.image = load_or_reload_image(tex_name)
         
     bsdf = nodes.new(type='ShaderNodeBsdfPrincipled')
     bsdf.inputs['Metallic'].default_value = 0.85
@@ -98,9 +112,9 @@ def build_silkscreen_shader(mod_id, x_start, x_end, tex_name):
     return mat
 
 def build_screen_shader(mod_id, x_min, x_max, z_min, z_max, tex_name):
-    tex_path = os.path.join(TEX_DIR, tex_name)
     mat_name = f"CAD_Screen_Active_{mod_id}"
     mat = bpy.data.materials.get(mat_name) or bpy.data.materials.new(name=mat_name)
+    mat.use_nodes = True
     nodes = mat.node_tree.nodes
     nodes.clear()
     
@@ -130,11 +144,10 @@ def build_screen_shader(mod_id, x_min, x_max, z_min, z_max, tex_name):
     
     tex_node = nodes.new(type='ShaderNodeTexImage')
     tex_node.extension = 'CLIP'
-    if os.path.exists(tex_path):
-        tex_node.image = bpy.data.images.load(tex_path)
+    tex_node.image = load_or_reload_image(tex_name)
         
     bsdf = nodes.new(type='ShaderNodeBsdfPrincipled')
-    bsdf.inputs['Base Color'].default_value = (0.01, 0.012, 0.015, 1.0)
+    bsdf.inputs['Base Color'].default_value = (0.005, 0.008, 0.012, 1.0)
     bsdf.inputs['Roughness'].default_value = 0.05
     bsdf.inputs['Emission Strength'].default_value = 5.5
     
@@ -161,10 +174,13 @@ for mod_id, xs, xe, tex_name in MODULE_SPECS:
 for mod_id, x_min, x_max, z_min, z_max, tex_name in SCREEN_SPECS:
     build_screen_shader(mod_id, x_min, x_max, z_min, z_max, tex_name)
 
+# Ensure aluminum case material exists
+mat_case = bpy.data.materials.get("CAD_Aluminum_Case")
+
 # Assign to objects
 all_objs = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertices) > 0]
 for o in all_objs:
-    verts = [v.co for v in o.data.vertices]
+    verts = [o.matrix_world @ v.co for v in o.data.vertices]
     bx_min = min(v.x for v in verts)
     bx_max = max(v.x for v in verts)
     bz_min = min(v.z for v in verts)
@@ -174,6 +190,13 @@ for o in all_objs:
     dz = bz_max - bz_min
     cx = (bx_min + bx_max) * 0.5
     cz = (bz_min + bz_max) * 0.5
+    
+    # Fix false pointer assignments on chassis plates
+    mats = [m.name for m in o.data.materials if m]
+    if "CAD_Pointer_White" in mats and (dx > 0.05 or dz > 0.05):
+        o.data.materials.clear()
+        if mat_case:
+            o.data.materials.append(mat_case)
     
     # 1. Faceplates
     if dz > 0.120 and dx > 0.025 and dx < 0.065:
