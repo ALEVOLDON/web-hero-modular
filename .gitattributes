@@ -1,0 +1,21 @@
+# Normalize line endings
+* text=auto
+*.bat text eol=crlf
+
+# GitHub Linguist (asset pipeline scripts excluded so Web/Three.js stays primary)
+*.py linguist-vendored
+*.glsl linguist-detectable=true
+*.vert linguist-detectable=true linguist-language=GLSL
+*.frag linguist-detectable=true linguist-language=GLSL
+
+# Binary 3D, CAD & media assets
+*.blend binary
+*.glb binary
+*.step binary
+*.mp4 binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.wav binary
+*.mp3 binary
